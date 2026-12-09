@@ -9,10 +9,7 @@ package org.elasticsearch.xpack.esql.eql;
 
 import org.elasticsearch.action.ActionListener;
 import org.elasticsearch.action.support.PlainActionFuture;
-import org.elasticsearch.cluster.metadata.ProjectId;
 import org.elasticsearch.cluster.metadata.ProjectMetadata;
-import org.elasticsearch.cluster.metadata.View;
-import org.elasticsearch.cluster.metadata.ViewMetadata;
 import org.elasticsearch.common.settings.Settings;
 import org.elasticsearch.common.util.concurrent.EsExecutors;
 import org.elasticsearch.common.util.concurrent.ThreadContext;
@@ -35,6 +32,7 @@ import org.elasticsearch.xpack.esql.sourcefunction.SourceFunctionSignature;
 import org.junit.Before;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -190,14 +188,20 @@ public class EqlSourceFunctionTests extends ESTestCase {
      * facility's own view check has to cover the relation this function returns.
      */
     public void testAViewIsRefused() {
-        ProjectMetadata project = ProjectMetadata.builder(ProjectId.DEFAULT)
-            .putCustom(ViewMetadata.TYPE, new ViewMetadata(Map.of("v", new View("v", "FROM logs"))))
-            .build();
-        ParsingException e = expectThrows(ParsingException.class, () -> function("FROM eql(\"logs, v\", \"process where true\")", project));
+        SourceFunctionResolver.ViewLookup viewV = (patterns, projectRouting, listener) -> {
+            Map<String, String> found = new HashMap<>();
+            for (String pattern : patterns) {
+                if (pattern.trim().equals("v")) {
+                    found.put("v", "v");
+                }
+            }
+            listener.onResponse(found);
+        };
+        ParsingException e = expectThrows(ParsingException.class, () -> function("FROM eql(\"logs, v\", \"process where true\")", viewV));
         assertThat(e.getMessage(), containsString("source function [eql] cannot read view [v]"));
 
         // And an index beside the view is not refused for the view existing.
-        as(function("FROM eql(\"logs\", \"process where true\")", project), UnresolvedEqlRelation.class);
+        as(function("FROM eql(\"logs\", \"process where true\")", viewV), UnresolvedEqlRelation.class);
     }
 
     /**
@@ -231,10 +235,11 @@ public class EqlSourceFunctionTests extends ESTestCase {
         SourceFunctionResolver resolver = new SourceFunctionResolver(
             new SourceFunctionRegistry(List.of(new EqlSourceFunction(), counting)),
             EsExecutors.DIRECT_EXECUTOR_SERVICE,
-            new ThreadContext(Settings.EMPTY)
+            new ThreadContext(Settings.EMPTY),
+            SourceFunctionResolver.ViewLookup.NONE
         );
         PlainActionFuture<LogicalPlan> future = new PlainActionFuture<>();
-        resolver.resolveSourceFunctions(TEST_PARSER.parseQuery("FROM counting(), eql(\"logs\", \"process where\")"), null, future);
+        resolver.resolveSourceFunctions(TEST_PARSER.parseQuery("FROM counting(), eql(\"logs\", \"process where\")"), null, null, future);
         ParsingException e = expectThrows(ParsingException.class, future::actionGet);
         assertThat(e.getMessage(), containsString("cannot parse EQL query [process where]"));
         assertThat(bindings.get(), equalTo(0));
@@ -271,18 +276,19 @@ public class EqlSourceFunctionTests extends ESTestCase {
     }
 
     private static LogicalPlan function(String query) {
-        return function(query, null);
+        return function(query, SourceFunctionResolver.ViewLookup.NONE);
     }
 
     /** Parses {@code query} and binds its source functions, with this function as the only one registered. */
-    private static LogicalPlan function(String query, ProjectMetadata projectMetadata) {
+    private static LogicalPlan function(String query, SourceFunctionResolver.ViewLookup views) {
         SourceFunctionResolver resolver = new SourceFunctionResolver(
             new SourceFunctionRegistry(List.of(new EqlSourceFunction())),
             EsExecutors.DIRECT_EXECUTOR_SERVICE,
-            new ThreadContext(Settings.EMPTY)
+            new ThreadContext(Settings.EMPTY),
+            views
         );
         PlainActionFuture<LogicalPlan> future = new PlainActionFuture<>();
-        resolver.resolveSourceFunctions(TEST_PARSER.parseQuery(query), projectMetadata, future);
+        resolver.resolveSourceFunctions(TEST_PARSER.parseQuery(query), null, null, future);
         return future.actionGet();
     }
 
