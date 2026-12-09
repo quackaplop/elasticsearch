@@ -58,6 +58,15 @@ public final class ParserUtils {
 
     private ParserUtils() {}
 
+    /**
+     * Refuses an index pattern written as a string argument rather than through the grammar, as a quoted pattern
+     * after {@code FROM} would be refused. Public here because the grammar's own validation lives in a builder
+     * nothing outside this package can reach.
+     */
+    public static void validateIndexPattern(String indexPattern, Source source) {
+        IdentifierBuilder.validateQuotedIndexPattern(indexPattern, source);
+    }
+
     public static Object visit(Function<ParseTree, Object> visitor, ParseTree tree) {
         Object result = visitor.apply(tree);
         Check.notNull(result, "Don't know how to handle context [{}] with value [{}]", tree.getClass(), tree.getText());

@@ -16,6 +16,7 @@ import org.elasticsearch.common.Strings;
 import org.elasticsearch.core.Tuple;
 import org.elasticsearch.indices.InvalidIndexNameException;
 import org.elasticsearch.transport.RemoteClusterService;
+import org.elasticsearch.xpack.esql.core.tree.Source;
 import org.elasticsearch.xpack.esql.core.util.Holder;
 import org.elasticsearch.xpack.esql.parser.EsqlBaseParser.IdentifierContext;
 import org.elasticsearch.xpack.esql.parser.EsqlBaseParser.IndexStringContext;
@@ -121,7 +122,7 @@ abstract class IdentifierBuilder extends AbstractBuilder {
             String selectorString = visitSelectorString(c.selectorString());
 
             hasSeenStar.set(hasSeenStar.get() || indexPattern.contains(WILDCARD));
-            validate(clusterString, indexPattern, selectorString, c, hasSeenStar.get());
+            validate(clusterString, indexPattern, selectorString, source(c), hasSeenStar.get());
             patterns.add(reassembleIndexName(clusterString, indexPattern, selectorString));
         });
         return Strings.collectionToDelimitedString(patterns, ",");
@@ -138,19 +139,29 @@ abstract class IdentifierBuilder extends AbstractBuilder {
             String selectorString = visitPromqlSelectorString(c.promqlSelectorString());
 
             hasSeenStar.set(hasSeenStar.get() || indexPattern.contains(WILDCARD));
-            validate(clusterString, indexPattern, selectorString, c, hasSeenStar.get());
+            validate(clusterString, indexPattern, selectorString, source(c), hasSeenStar.get());
             patterns.add(reassembleIndexName(clusterString, indexPattern, selectorString));
         });
         return Strings.collectionToDelimitedString(patterns, ",");
     }
 
-    private static void throwInvalidIndexNameException(String indexPattern, String message, ParserRuleContext ctx) {
+    /**
+     * Validates a pattern that arrives as one string rather than through the grammar, such as a source function's
+     * argument. Checked as a quoted {@code indexPattern} is, because that is the same shape: one string with no
+     * cluster or selector split out of it by the grammar, so an argument is refused exactly where writing the same
+     * text in quotes after {@code FROM} would be.
+     */
+    static void validateQuotedIndexPattern(String indexPattern, Source source) {
+        validate(null, indexPattern, null, source, indexPattern.contains(WILDCARD));
+    }
+
+    private static void throwInvalidIndexNameException(String indexPattern, String message, Source source) {
         var ie = new InvalidIndexNameException(indexPattern, message);
-        throw new ParsingException(ie, source(ctx), ie.getMessage());
+        throw new ParsingException(ie, source, ie.getMessage());
     }
 
     private static void throwOnMixingSelectorWithCluster(String indexPattern, ParserRuleContext c) {
-        throwInvalidIndexNameException(indexPattern, "Selectors are not yet supported on remote cluster patterns", c);
+        throwInvalidIndexNameException(indexPattern, "Selectors are not yet supported on remote cluster patterns", source(c));
     }
 
     private static String reassembleIndexName(String clusterString, String indexPattern, String selectorString) {
@@ -168,9 +179,9 @@ abstract class IdentifierBuilder extends AbstractBuilder {
         return expression.toString();
     }
 
-    protected static void validateClusterString(String clusterString, ParserRuleContext ctx) {
+    protected static void validateClusterString(String clusterString, Source source) {
         if (clusterString.indexOf(RemoteClusterService.REMOTE_CLUSTER_INDEX_SEPARATOR) != -1) {
-            throw new ParsingException(source(ctx), "cluster string [{}] must not contain ':'", clusterString);
+            throw new ParsingException(source, "cluster string [{}] must not contain ':'", clusterString);
         }
     }
 
@@ -180,16 +191,10 @@ abstract class IdentifierBuilder extends AbstractBuilder {
      * @param indexPattern Name of the index or pattern; can also have multiple patterns in case of quoting,
      *                     e.g. {@code FROM """index*,-index1"""}.
      * @param selectorString Selector string, i.e. "::data" or "::failures". Can be null.
-     * @param ctx Index Pattern Context for generating error messages with offsets.
+     * @param source Where the pattern was written, for error messages with offsets.
      * @param hasSeenStar If we've seen an asterisk so far.
      */
-    private static void validate(
-        String clusterString,
-        String indexPattern,
-        String selectorString,
-        ParserRuleContext ctx,
-        boolean hasSeenStar
-    ) {
+    private static void validate(String clusterString, String indexPattern, String selectorString, Source source, boolean hasSeenStar) {
         /*
          * At this point, only 3 formats are possible:
          * "index_pattern(s)",
@@ -212,15 +217,15 @@ abstract class IdentifierBuilder extends AbstractBuilder {
 
         patterns = Arrays.stream(patterns).map(String::strip).toArray(String[]::new);
         if (Arrays.stream(patterns).anyMatch(String::isBlank)) {
-            throwInvalidIndexNameException(indexPattern, BLANK_INDEX_ERROR_MESSAGE, ctx);
+            throwInvalidIndexNameException(indexPattern, BLANK_INDEX_ERROR_MESSAGE, source);
         }
 
         // Edge case: happens when all the index names in a pattern are empty like "FROM ",,,,,"".
         if (patterns.length == 0) {
-            throwInvalidIndexNameException(indexPattern, BLANK_INDEX_ERROR_MESSAGE, ctx);
+            throwInvalidIndexNameException(indexPattern, BLANK_INDEX_ERROR_MESSAGE, source);
         } else if (patterns.length == 1) {
             // Pattern is either an unquoted string or a quoted string with a single index (no comma sep).
-            validateSingleIndexPattern(clusterString, patterns[0], selectorString, ctx, hasSeenStar);
+            validateSingleIndexPattern(clusterString, patterns[0], selectorString, source, hasSeenStar);
         } else {
             /*
              * Presence of multiple patterns requires a comma and comma requires quoting. If quoting is present,
@@ -228,7 +233,7 @@ abstract class IdentifierBuilder extends AbstractBuilder {
              * So we attempt to extract them later.
              */
             for (String pattern : patterns) {
-                validateSingleIndexPattern(null, pattern, null, ctx, hasSeenStar);
+                validateSingleIndexPattern(null, pattern, null, source, hasSeenStar);
             }
         }
     }
@@ -240,14 +245,14 @@ abstract class IdentifierBuilder extends AbstractBuilder {
      * @param clusterString Name of the remote cluster. Can be null.
      * @param indexName Name of the index.
      * @param selectorString Selector string, i.e. "::data" or "::failures". Can be null.
-     * @param ctx Index Pattern Context for generating error messages with offsets.
+     * @param source Where the pattern was written, for error messages with offsets.
      * @param hasSeenStar If we've seen an asterisk so far.
      */
     private static void validateSingleIndexPattern(
         String clusterString,
         String indexName,
         String selectorString,
-        ParserRuleContext ctx,
+        Source source,
         boolean hasSeenStar
     ) {
         indexName = indexName.strip();
@@ -269,14 +274,14 @@ abstract class IdentifierBuilder extends AbstractBuilder {
                 clusterString = split.clusterAlias();
                 indexName = split.indexExpression();
             } catch (IllegalArgumentException e) {
-                throw new ParsingException(e, source(ctx), e.getMessage());
+                throw new ParsingException(e, source, e.getMessage());
             }
         }
 
         // Validation in the right precedence.
         if (clusterString != null) {
             clusterString = clusterString.strip();
-            validateClusterString(clusterString, ctx);
+            validateClusterString(clusterString, source);
         }
 
         /*
@@ -292,26 +297,26 @@ abstract class IdentifierBuilder extends AbstractBuilder {
                 }
                 indexName = splitPattern.v1();
             } catch (InvalidIndexNameException e) {
-                throw new ParsingException(e, source(ctx), e.getMessage());
+                throw new ParsingException(e, source, e.getMessage());
             }
         }
 
-        resolveAndValidateIndex(indexName, ctx, hasSeenStar);
+        resolveAndValidateIndex(indexName, source, hasSeenStar);
         if (selectorString != null) {
             selectorString = selectorString.strip();
             try {
                 // Ensures that the selector provided is one of the valid kinds.
                 IndexNameExpressionResolver.SelectorResolver.validateIndexSelectorString(indexName, selectorString);
             } catch (InvalidIndexNameException e) {
-                throw new ParsingException(e, source(ctx), e.getMessage());
+                throw new ParsingException(e, source, e.getMessage());
             }
         }
     }
 
-    private static void resolveAndValidateIndex(String index, ParserRuleContext ctx, boolean hasSeenStar) {
+    private static void resolveAndValidateIndex(String index, Source source, boolean hasSeenStar) {
         // If index name is blank without any replacements, it was likely blank right from the beginning and is invalid.
         if (index.isBlank()) {
-            throwInvalidIndexNameException(index, BLANK_INDEX_ERROR_MESSAGE, ctx);
+            throwInvalidIndexNameException(index, BLANK_INDEX_ERROR_MESSAGE, source);
         }
 
         boolean startsWithStar = index.startsWith("*");
@@ -329,7 +334,7 @@ abstract class IdentifierBuilder extends AbstractBuilder {
             tempName = IndexNameExpressionResolver.resolveDateMathExpression(index);
         } catch (ElasticsearchParseException e) {
             // throws exception if the DateMath expression is invalid, resolveDateMathExpression does not complain about exclusions
-            throw new ParsingException(e, source(ctx), e.getMessage());
+            throw new ParsingException(e, source, e.getMessage());
         }
         hasExclusion = tempName.startsWith(EXCLUSION) || hasExclusion;
         index = tempName.equals(index) ? index : removeExclusion(tempName);
@@ -352,10 +357,10 @@ abstract class IdentifierBuilder extends AbstractBuilder {
              * mislead the user by mentioning this char in the error message.
              */
             if (e.getMessage().contains("must not contain the following characters")) {
-                throwInvalidIndexNameException(index, "must not contain the following characters " + INVALID_ESQL_CHARS, ctx);
+                throwInvalidIndexNameException(index, "must not contain the following characters " + INVALID_ESQL_CHARS, source);
             }
 
-            throw new ParsingException(e, source(ctx), e.getMessage());
+            throw new ParsingException(e, source, e.getMessage());
         }
     }
 
