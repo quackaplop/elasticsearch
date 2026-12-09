@@ -138,8 +138,9 @@ public final class EqlRequests {
     }
 
     /**
-     * Rejects any {@code WITH} option the command does not support, or one supplied with the wrong value type.
-     * Runs at parse time — alongside the {@code indices} rejection in the parser — so a typo (silently querying a
+     * Rejects any option EQL does not support, or one supplied with the wrong value type. Worded without naming the
+     * command, because the {@code eql} source function validates through here too. Runs at parse time — alongside
+     * the {@code indices} rejection — so a typo (silently querying a
      * default field) or a mistyped value (silently ignored) fails fast and loud instead of returning wrong results
      * as complete.
      */
@@ -147,23 +148,17 @@ public final class EqlRequests {
         for (Map.Entry<String, Object> entry : options.entrySet()) {
             Option option = OPTIONS.get(entry.getKey());
             if (option == null) {
-                throw new ParsingException(
-                    source,
-                    "unknown EQL command option [" + entry.getKey() + "], expected one of " + OPTIONS.keySet()
-                );
+                throw new ParsingException(source, "unknown EQL option [" + entry.getKey() + "], expected one of " + OPTIONS.keySet());
             }
             if (option.type().isInstance(entry.getValue()) == false) {
-                throw new ParsingException(
-                    source,
-                    "EQL command option [" + entry.getKey() + "] requires a " + option.typeName() + " value"
-                );
+                throw new ParsingException(source, "EQL option [" + entry.getKey() + "] requires a " + option.typeName() + " value");
             }
             // A string option with a closed value set (result_position) must be one of them — reject a mistyped value
             // here rather than letting it surface as a late engine-worded error at execution.
             if (option.allowedValues().isEmpty() == false && option.allowedValues().contains(entry.getValue()) == false) {
                 throw new ParsingException(
                     source,
-                    "EQL command option ["
+                    "EQL option ["
                         + entry.getKey()
                         + "] value ["
                         + entry.getValue()
@@ -180,7 +175,7 @@ public final class EqlRequests {
                 if (number.doubleValue() != asLong || asLong < option.min() || asLong > Integer.MAX_VALUE) {
                     throw new ParsingException(
                         source,
-                        "EQL command option ["
+                        "EQL option ["
                             + entry.getKey()
                             + "] value ["
                             + entry.getValue()

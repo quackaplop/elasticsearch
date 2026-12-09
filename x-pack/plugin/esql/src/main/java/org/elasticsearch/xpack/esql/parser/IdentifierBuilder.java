@@ -7,7 +7,6 @@
 
 package org.elasticsearch.xpack.esql.parser;
 
-import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.TerminalNode;
 import org.elasticsearch.ElasticsearchParseException;
 import org.elasticsearch.cluster.metadata.IndexNameExpressionResolver;
@@ -158,10 +157,6 @@ abstract class IdentifierBuilder extends AbstractBuilder {
     private static void throwInvalidIndexNameException(String indexPattern, String message, Source source) {
         var ie = new InvalidIndexNameException(indexPattern, message);
         throw new ParsingException(ie, source, ie.getMessage());
-    }
-
-    private static void throwOnMixingSelectorWithCluster(String indexPattern, ParserRuleContext c) {
-        throwInvalidIndexNameException(indexPattern, "Selectors are not yet supported on remote cluster patterns", source(c));
     }
 
     private static String reassembleIndexName(String clusterString, String indexPattern, String selectorString) {

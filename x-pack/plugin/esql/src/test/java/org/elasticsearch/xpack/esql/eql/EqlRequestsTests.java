@@ -305,7 +305,7 @@ public class EqlRequestsTests extends ESTestCase {
 
     public void testRejectsUnknownOption() {
         ParsingException e = expectThrows(ParsingException.class, () -> EqlRequests.validateOptions(EMPTY, Map.of("sizes", 10)));
-        assertThat(e.getMessage(), containsString("unknown EQL command option [sizes]"));
+        assertThat(e.getMessage(), containsString("unknown EQL option [sizes]"));
     }
 
     public void testRejectsWrongTypedOption() {
@@ -392,7 +392,7 @@ public class EqlRequestsTests extends ESTestCase {
         );
         assertThat(
             e.getMessage(),
-            allOf(containsString("unknown EQL command option [event_category_fields]"), containsString("event_category_field"))
+            allOf(containsString("unknown EQL option [event_category_fields]"), containsString("event_category_field"))
         );
     }
 

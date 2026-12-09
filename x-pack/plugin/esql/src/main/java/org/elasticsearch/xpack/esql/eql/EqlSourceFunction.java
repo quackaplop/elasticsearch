@@ -32,9 +32,11 @@ import static org.elasticsearch.xpack.esql.sourcefunction.SourceFunctionSignatur
  * function.
  * <p>
  * It binds to the {@link UnresolvedEqlRelation} the command's parser builds for the same inputs, so everything past
- * binding — field resolution, authorization, the delegated search, telemetry — is the command's own path rather than
- * a second one. The pattern is checked as a quoted pattern after {@code FROM} is, the query and options through the
- * same {@link EqlRequests} calls the command makes, so the two surfaces refuse the same inputs.
+ * binding — field resolution, authorization, the delegated search, the EQL usage counter — is the command's own
+ * path rather than a second one. What runs before binding sees the call instead: plan telemetry labels it a source
+ * function, and the view refusal is the facility's rather than view resolution's. The pattern is checked as a
+ * quoted pattern after {@code FROM} is, the query and options through the same {@link EqlRequests} calls the
+ * command makes, so the two surfaces refuse the same inputs.
  */
 public final class EqlSourceFunction implements SourceFunction {
 
