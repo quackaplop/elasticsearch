@@ -18,8 +18,10 @@ import org.elasticsearch.xpack.esql.action.PlanningCpuTracker;
 import org.elasticsearch.xpack.esql.core.expression.Attribute;
 import org.elasticsearch.xpack.esql.core.expression.NameId;
 import org.elasticsearch.xpack.esql.parser.ParsingException;
+import org.elasticsearch.xpack.esql.plan.IndexPattern;
 import org.elasticsearch.xpack.esql.plan.logical.LeafPlan;
 import org.elasticsearch.xpack.esql.plan.logical.LogicalPlan;
+import org.elasticsearch.xpack.esql.plan.logical.UnresolvedEqlRelation;
 import org.elasticsearch.xpack.esql.plan.logical.UnresolvedRelation;
 import org.elasticsearch.xpack.esql.plan.logical.UnresolvedSourceFunctionRelation;
 import org.elasticsearch.xpack.esql.plan.logical.local.LocalRelation;
@@ -48,7 +50,7 @@ import java.util.concurrent.Executor;
  * <p>
  * What it never does is change what a function handed back. A returned leaf is installed as it came. Beyond
  * refusing a leaf that is itself another call, two checks look at its kind, each only because the thing it checks
- * exists on one kind alone: a page where a relation carries one, and a view name where a relation names a pattern.
+ * exists on some kinds alone: a page where a relation carries one, and a view name where a relation names a pattern.
  * <p>
  * Resolution of the <i>name</i> happens before any of it, so a misspelled function is answered by its own
  * diagnostic at its own position rather than by whatever the next stage would have made of it.
@@ -294,14 +296,21 @@ public class SourceFunctionResolver {
         if (projectMetadata == null) {
             return;
         }
-        if (relation instanceof UnresolvedRelation unresolved) {
+        IndexPattern pattern = switch (relation) {
+            case UnresolvedRelation unresolved -> unresolved.indexPattern();
+            // An EQL source names indices as FROM does, and the check the EQL command gets for them belongs to view
+            // expansion, which has already run, so a returned one would otherwise go unchecked.
+            case UnresolvedEqlRelation eql -> eql.indexPattern();
+            default -> null;
+        };
+        if (pattern != null) {
             ViewMetadata views = projectMetadata.custom(ViewMetadata.TYPE, ViewMetadata.EMPTY);
             if (views.views().isEmpty()) {
                 return;
             }
             // Split because one pattern can be a comma-separated list, which is how a function returning several
             // names returns them -- a list with a view in it is as unserveable as a view on its own.
-            for (String named : unresolved.indexPattern().indexPattern().split(",")) {
+            for (String named : pattern.indexPattern().split(",")) {
                 String name = named.trim();
                 if (views.getView(name) != null) {
                     // A ParsingException rather than an IllegalStateException, because a user reaches this: the

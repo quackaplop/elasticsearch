@@ -180,6 +180,7 @@ import org.elasticsearch.xpack.esql.enrich.EnrichLookupService;
 import org.elasticsearch.xpack.esql.enrich.LookupFromIndexOperator;
 import org.elasticsearch.xpack.esql.enrich.LookupFromIndexService;
 import org.elasticsearch.xpack.esql.enrich.StreamingLookupFromIndexOperator;
+import org.elasticsearch.xpack.esql.eql.EqlSourceFunction;
 import org.elasticsearch.xpack.esql.execution.PlanExecutor;
 import org.elasticsearch.xpack.esql.expression.ExpressionWritables;
 import org.elasticsearch.xpack.esql.expression.function.EsqlFunctionRegistry;
@@ -1171,7 +1172,8 @@ public class EsqlPlugin extends Plugin implements ActionPlugin, ExtensiblePlugin
      * on a release build in the way a name nobody registered is unavailable.
      */
     protected List<SourceFunction> snapshotSourceFunctions() {
-        return List.of();
+        // Snapshot-only because the EQL source command it mirrors is: both are gated on a snapshot build.
+        return List.of(new EqlSourceFunction());
     }
 
     @Override

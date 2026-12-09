@@ -3238,6 +3238,13 @@ public class EsqlCapabilities {
         EQL_COMMAND_ERRORS_AND_SHADOWED_FIELDS(Build.current().isSnapshot()),
 
         /**
+         * The {@code eql} source function: {@code FROM eql("<pattern>", "<query>", {options})} reads what the EQL source command
+         * reads for the same inputs. Snapshot-only, as both {@link #EQL_COMMAND} and {@link #FROM_SOURCE_FUNCTION} are, so a test
+         * runs only where the function is registered.
+         */
+        EQL_SOURCE_FUNCTION(Build.current().isSnapshot()),
+
+        /**
          * Support for the EXTERNAL command (datasource access).
          */
         EXTERNAL_CSV_IP_SUPPORT,

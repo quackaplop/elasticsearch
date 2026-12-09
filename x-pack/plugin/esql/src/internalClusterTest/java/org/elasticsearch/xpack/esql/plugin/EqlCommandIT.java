@@ -33,6 +33,7 @@ import org.elasticsearch.xpack.eql.action.EqlSearchResponse;
 import org.elasticsearch.xpack.eql.plugin.EqlPlugin;
 import org.elasticsearch.xpack.esql.VerificationException;
 import org.elasticsearch.xpack.esql.action.AbstractEsqlIntegTestCase;
+import org.elasticsearch.xpack.esql.action.EsqlCapabilities;
 import org.elasticsearch.xpack.esql.action.EsqlExecutionInfo;
 import org.elasticsearch.xpack.esql.action.EsqlQueryAction;
 import org.elasticsearch.xpack.esql.action.EsqlQueryRequest;
@@ -245,6 +246,32 @@ public class EqlCommandIT extends AbstractEsqlIntegTestCase {
             () -> run("EQL " + INDEX + " \"process where true\" METADATA _score").close()
         );
         assertThat(e.getMessage(), containsString("metadata field [_score] is not supported by the EQL command"));
+    }
+
+    /**
+     * {@code FROM eql(...)} binds the relation the command parses to, so the two answer with the same columns and rows
+     * end to end, through options, a sequence and METADATA alike.
+     */
+    public void testSourceFunctionReturnsWhatTheCommandReturns() {
+        assumeTrue("the eql source function is snapshot-only", EsqlCapabilities.Cap.EQL_SOURCE_FUNCTION.isEnabled());
+        String sequence = "\"sequence by process.pid [process where true] [network where true]\"";
+        String[][] pairs = {
+            {
+                "EQL " + INDEX + " \"process where true\" METADATA _index, _id | SORT _id",
+                "FROM eql(\"" + INDEX + "\", \"process where true\") METADATA _index, _id | SORT _id" },
+            {
+                "EQL " + INDEX + " " + sequence + " METADATA _id | KEEP _sequence_stage, _id",
+                "FROM eql(\"" + INDEX + "\", " + sequence + ") METADATA _id | KEEP _sequence_stage, _id" },
+            {
+                "EQL " + INDEX + " \"process where true\" WITH {\"result_position\": \"head\", \"size\": 1}",
+                "FROM eql(\"" + INDEX + "\", \"process where true\", {\"result_position\": \"head\", \"size\": 1})" } };
+        for (String[] pair : pairs) {
+            try (EsqlQueryResponse command = run(pair[0]); EsqlQueryResponse function = run(pair[1])) {
+                assertThat(pair[1], function.columns(), equalTo(command.columns()));
+                assertThat(pair[1], getValuesList(function), equalTo(getValuesList(command)));
+                assertThat(pair[1], getValuesList(function).isEmpty(), equalTo(false));
+            }
+        }
     }
 
     public void testRequestFilterMatchesEqlSearchForEventQuery() {
